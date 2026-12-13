@@ -9,7 +9,7 @@ Data is stored on the device (IndexedDB). Use **Settings → Export backup** reg
 ## Deploy (GitHub Pages)
 1. Push to `main`.
 2. Repo **Settings → Pages → Deploy from a branch → main / (root)**.
-3. Open `https://<username>.github.io/goal-tracker/` in Safari → **Share → Add to Home Screen**.
+3. Open `https://emuelle2.github.io/goal-tracker/` in Safari → **Share → Add to Home Screen**.
 
 ## Features
 - **Week** tab: every goal as a row, one cell per day (custom week start day). Pace badges for weekly/monthly goals and challenges.
