@@ -146,10 +146,11 @@ function trendCard(ctx, g) {
   const t = today();
   let start = addDays(t, -89);
   let end = t;
+  const reach = isChallenge(g) && g.combine === 'latest' && g.target != null;
   if (isChallenge(g)) {
     const w = challengeWindow(g);
     start = w.start;
-    end = w.end < t ? w.end : t;
+    end = reach || w.end < t ? w.end : t;   // reach goals show the whole plan to the end date
   }
   const n = Math.max(1, daysBetween(start, end) + 1);
   const vals = [];
@@ -174,8 +175,12 @@ function trendCard(ctx, g) {
   }
   return card(isChallenge(g) ? 'Trend (challenge)' : 'Trend (last 90 days)',
     h('p', { class: 'note' }, note),
-    lineChart(n, points, avg, { target: isDaily(g) ? g.target : null }),
-    h('div', { class: 'chart-foot' }, h('span', {}, md(start)), h('span', {}, '• daily  — 7-day avg'), h('span', {}, md(end))));
+    lineChart(n, points, avg, {
+      target: isDaily(g) || reach ? g.target : null,
+      path: reach ? [{ i: points[0].i, v: points[0].v }, { i: n - 1, v: g.target }] : null,
+    }),
+    h('div', { class: 'chart-foot' }, h('span', {}, md(start)),
+      h('span', {}, reach ? '• daily  — 7-day avg  ┄ plan' : '• daily  — 7-day avg'), h('span', {}, md(end))));
 }
 
 function periodsCard(ctx, g) {

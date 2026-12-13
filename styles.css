@@ -425,3 +425,4 @@ input[type=date] { min-height: 46px; -webkit-appearance: none; appearance: none;
 .ro-done { width: 100%; margin: 4px 0 8px; }
 .cat-mrow .arrows .arrow { width: 32px; height: 32px; font-size: 15px; }
 .cat-mrow .arrows, .cat-mrow .arrows-gap { flex: none; margin-right: 4px; }
+.line-chart .plan { fill: none; stroke: var(--good); stroke-width: 1.5; stroke-dasharray: 2 3; }

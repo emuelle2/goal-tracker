@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0 — 2026-12-12
+- **Reach a target by a date:** new "Latest value" measure (e.g. reach 180 lbs) — met when your most recent value hits the target.
+- Pace compares you to a straight-line plan from your first value to the target on the end date (Ahead / On pace / Behind); the trend chart shows the plan line.
+- Challenges can end **on a specific date** ("Lasts: until a date…") instead of a number of days/weeks/months.
+
 ## v1.1.0 — 2026-12-12
 - **Reorder mode** on the Week tab: move whole sections (e.g. Monthly → Daily → Weekly → Challenges) and goals within a section. Order also applies to the Calendar and Stats goal lists.
 - Challenges are sorted by end date.

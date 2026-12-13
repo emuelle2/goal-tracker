@@ -65,6 +65,7 @@ export function lineChart(n, points, avg, opts = {}) {
   const W = 320, H = 130, L = 34, R = 6, T = 8, B = 8;
   const all = points.map((p) => p.v).concat(avg.map((p) => p.v));
   if (opts.target != null) all.push(opts.target);
+  if (opts.path) all.push(...opts.path.map((p) => p.v));
   let min = Math.min(...all), max = Math.max(...all);
   if (min === max) { min -= 1; max += 1; }
   const pad = (max - min) * 0.08;
@@ -79,6 +80,7 @@ export function lineChart(n, points, avg, opts = {}) {
     svg += `<text class="axis" x="${L - 4}" y="${f(y(v) + 3)}" text-anchor="end">${fmtNum(Number(v.toPrecision(4)))}</text>`;
   }
   if (opts.target != null) svg += `<line class="target" x1="${L}" x2="${W - R}" y1="${f(y(opts.target))}" y2="${f(y(opts.target))}"/>`;
+  if (opts.path) svg += `<polyline class="plan" points="${opts.path.map((p) => `${f(x(p.i))},${f(y(p.v))}`).join(' ')}"/>`;
   svg += points.map((p) => `<circle class="pt" cx="${f(x(p.i))}" cy="${f(y(p.v))}" r="2.2"/>`).join('');
   if (avg.length > 1) svg += `<polyline class="avg" points="${avg.map((p) => `${f(x(p.i))},${f(y(p.v))}`).join(' ')}"/>`;
   svg += '</svg>';

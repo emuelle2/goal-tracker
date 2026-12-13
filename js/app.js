@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { DOW_NAMES, dayKey, fromKey, today, weekStartOf, monthStart, rangeLabel, longDate, daysBetween } from './periods.js';
+import { DOW_NAMES, dayKey, fromKey, addDays, today, weekStartOf, monthStart, rangeLabel, longDate, daysBetween } from './periods.js';
 import {
   normalize, isDaily, isChallenge, sinceOf, windowFor, prevWindow, aggregate, isMet, describe, aggText,
   progressText, pace, streakStats, windowUnit, challengeWindow, challengeStatus, hasCats, entryCats, cellText,
@@ -10,7 +10,7 @@ import { renderWeek } from './views/week.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderStats } from './views/stats.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 const state = {
   view: 'week',
@@ -386,8 +386,12 @@ function openGoalForm(existing) {
   const anchor = h('input', { type: 'date', value: isChallenge(g) ? tk : g.anchor || tk });
   const start = h('input', { type: 'date', value: g.start || tk });
   const length = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 999, value: g.length || 6, class: 'short' });
-  const lengthUnit = select([['days', 'days'], ['weeks', 'weeks'], ['months', 'months']], g.lengthUnit || 'weeks');
-  const combine = select([['sum', 'Total (add the days up)'], ['avg', 'Average of logged days'], ['change', 'Change (last − first value)']], g.combine);
+  const lengthUnit = select([['days', 'days'], ['weeks', 'weeks'], ['months', 'months'], ['date', 'until a date…']], g.lengthUnit || 'weeks');
+  const endDate = h('input', { type: 'date', value: g.end || dayKey(addDays(today(), 90)) });
+  const combine = select([
+    ['sum', 'Total (add the days up)'], ['avg', 'Average of logged days'],
+    ['change', 'Change (last − first value)'], ['latest', 'Latest value (reach a target by the end)'],
+  ], g.combine);
   const direction = select([['atLeast', 'At least'], ['atMost', 'At most']], g.direction);
   const target = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Optional', value: g.target == null ? '' : fmtNum(g.target) });
   const hint = h('p', { class: 'note' }, '');
@@ -404,6 +408,7 @@ function openGoalForm(existing) {
   const fAnchor = field('First period starts', anchor);
   const fStart = field('Starts on', start);
   const fLength = field('Lasts', length, lengthUnit);
+  const fEnd = field('Ends on', endDate);
   const fCombine = field('Measure', combine);
   const fDirection = field('Goal', direction);
   const fTarget = field('Target', target);
@@ -423,6 +428,9 @@ function openGoalForm(existing) {
     fAnchor.hidden = ch || daily || N === 1;
     fStart.hidden = !ch;
     fLength.hidden = !ch;
+    const byDate = lengthUnit.value === 'date';
+    length.hidden = byDate;
+    fEnd.hidden = !ch || !byDate;
     fCombine.hidden = !isNum || daily;
     const isCat = input.value === 'category';
     fCount.hidden = !isCat;
@@ -435,13 +443,17 @@ function openGoalForm(existing) {
     const span = ch ? 'over the challenge' : `per ${N === 1 ? { daily: 'day', weekly: 'week', monthly: 'month' }[p] : `${N} ${everyUnit.textContent}`}`;
     if (!isNum) fTarget.setLabel(ch ? 'Days completed' : `Times ${span}`);
     else if (daily) fTarget.setLabel('Daily target');
+    else if (combine.value === 'latest') fTarget.setLabel(ch ? 'Target by the end date' : `Target by the end of each ${span.replace('per ', '')}`);
     else fTarget.setLabel(`${{ sum: 'Total', avg: 'Average', change: 'Change' }[combine.value]} ${span}`);
-    hint.textContent = isNum && !daily && combine.value === 'change'
-      ? 'Change = last logged value minus first. For a loss use a negative target with "At most" (e.g. at most −10).'
-      : '';
+    hint.textContent = !isNum || daily ? ''
+      : combine.value === 'change'
+        ? 'Change = last logged value minus first. For a loss use a negative target with "At most" (e.g. at most −10).'
+        : combine.value === 'latest'
+          ? 'Met when your most recent value reaches the target. Pace follows a straight line from your first value to the target on the end date. For weight loss use "At most" (e.g. at most 180).'
+          : '';
     hint.hidden = !hint.textContent;
   };
-  [kind, input, period, combine].forEach((el) => el.addEventListener('change', sync));
+  [kind, input, period, combine, lengthUnit].forEach((el) => el.addEventListener('change', sync));
   every.addEventListener('input', sync);
   sync();
 
@@ -476,8 +488,16 @@ function openGoalForm(existing) {
     if (ch) {
       const L = parseInt(length.value, 10);
       if (!start.value) { toast('Pick a start date'); return; }
-      if (!(L >= 1)) { toast('Length must be at least 1'); return; }
-      Object.assign(goal, { start: start.value, length: L, lengthUnit: lengthUnit.value, period: 'daily', anchor: start.value });
+      const byDate = lengthUnit.value === 'date';
+      if (byDate) {
+        if (!endDate.value) { toast('Pick an end date'); return; }
+        if (endDate.value < start.value) { toast('End date must be after the start'); return; }
+      } else if (!(L >= 1)) { toast('Length must be at least 1'); return; }
+      Object.assign(goal, {
+        start: start.value, length: byDate ? (daysBetween(fromKey(start.value), fromKey(endDate.value)) + 1) : L,
+        lengthUnit: lengthUnit.value, period: 'daily', anchor: start.value,
+      });
+      if (byDate) goal.end = endDate.value;
     } else {
       const N = daily ? 1 : parseInt(every.value, 10);
       if (!(N >= 1)) { toast('Repeat every must be at least 1'); return; }
@@ -507,7 +527,7 @@ function openGoalForm(existing) {
     h('p', { class: 'sub' }, editing ? 'Entry type can’t be changed after creation.' : 'Every goal is logged day by day.'),
     field('Name', name),
     field('Kind', kind),
-    fInput, catNote, fCount, fUnit, fPeriod, fWeekdays, fEvery, fAnchor, fStart, fLength, fCombine, fDirection, fTarget, hint,
+    fInput, catNote, fCount, fUnit, fPeriod, fWeekdays, fEvery, fAnchor, fStart, fLength, fEnd, fCombine, fDirection, fTarget, hint,
     h('div', { class: 'actions' },
       h('button', { class: 'btn', onclick: closeSheet }, 'Cancel'),
       h('button', { class: 'btn primary', onclick: save }, 'Save'))

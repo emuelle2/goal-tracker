@@ -2,7 +2,7 @@
 // Strategy: network-first (so pushes to GitHub show up right away),
 // falling back to the cache when offline.
 
-const CACHE = 'goal-tracker-v8';
+const CACHE = 'goal-tracker-v9';
 const ASSETS = [
   './',
   './index.html',

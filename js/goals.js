@@ -7,7 +7,8 @@
 //   combine:   'sum' | 'avg' | 'change'      (numbers, non-daily)
 //   target:    number | null,  direction: 'atLeast' | 'atMost'
 //   repeat:    period 'daily'|'weekly'|'monthly', every (N), weekdaysOnly (daily), anchor 'YYYY-MM-DD'
-//   challenge: start 'YYYY-MM-DD', length (N), lengthUnit 'days'|'weeks'|'months'
+//   challenge: start 'YYYY-MM-DD', length (N), lengthUnit 'days'|'weeks'|'months'|'date' (+ end 'YYYY-MM-DD')
+//   combine 'latest' = most recent value in the window (e.g. reach 180 lbs by the end date)
 //   category goals: input 'check' + categorized: true, categories [{ id, name, archived? }], countMode 'each' | 'day'
 //     (archived categories are hidden from the picker but kept for history)
 //
@@ -40,7 +41,8 @@ export const isDaily = (g) => !isChallenge(g) && g.period === 'daily';
 export function challengeWindow(g) {
   const s = fromKey(g.start);
   let e;
-  if (g.lengthUnit === 'days') e = addDays(s, g.length - 1);
+  if (g.lengthUnit === 'date' && g.end) e = fromKey(g.end);
+  else if (g.lengthUnit === 'days') e = addDays(s, g.length - 1);
   else if (g.lengthUnit === 'weeks') e = addDays(s, 7 * g.length - 1);
   else e = addDays(addMonths(s, g.length), -1);
   return { start: s, end: e };
@@ -173,6 +175,7 @@ export function aggregate(g, win, getVal) {
   if (!vals.length) return { value: g.combine === 'sum' ? 0 : null, n: 0 };
   if (g.combine === 'avg') return { value: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length };
   if (g.combine === 'change') return { value: vals[vals.length - 1] - vals[0], n: vals.length };
+  if (g.combine === 'latest') return { value: vals[vals.length - 1], n: vals.length, first: vals[0] };
   return { value: vals.reduce((a, b) => a + b, 0), n: vals.length };
 }
 
@@ -193,14 +196,14 @@ const signed = (v) => `${v > 0 ? '+' : ''}${fmtNum(v)}`;
 const num = (g, v) => (g.combine === 'change' && !isDaily(g) ? signed(v) : fmtNum(v));
 
 export function cadence(g) {
-  if (isChallenge(g)) return `${g.length} ${g.length === 1 ? g.lengthUnit.slice(0, -1) : g.lengthUnit}`;
+  if (isChallenge(g)) return g.lengthUnit === 'date' ? rangeLabel(challengeWindow(g)) : `${g.length} ${g.length === 1 ? g.lengthUnit.slice(0, -1) : g.lengthUnit}`;
   const N = g.every || 1;
   const unit = { daily: 'day', weekly: 'week', monthly: 'month' }[g.period];
   if (g.period === 'daily') return g.weekdaysOnly ? 'weekday' : 'day';
   return N === 1 ? unit : `${N} ${unit}s`;
 }
 
-const COMBINE = { sum: 'Total', avg: 'Average', change: 'Change' };
+const COMBINE = { sum: 'Total', avg: 'Average', change: 'Change', latest: 'Reach' };
 
 /** One-line description, e.g. "≥ 4× per week", "Total ≤ 15 drinks per 3 months". */
 export function describe(g) {
@@ -229,6 +232,7 @@ export function progressText(g, agg) {
   if (g.target == null) return aggText(g, agg);
   const max = g.direction === 'atMost' && g.combine !== 'change' ? 'max ' : '';
   if (g.input === 'check') return `${agg.value} / ${max}${fmtNum(g.target)}`;
+  if (g.combine === 'latest') return `${agg.value == null ? '—' : fmtNum(agg.value)} → ${fmtNum(g.target)}${u(g)}`;
   if (g.combine === 'avg') return `${agg.value == null ? '—' : 'avg ' + fmtNum(agg.value)} (${sym(g)} ${fmtNum(g.target)}${u(g)})`;
   const v = agg.value == null ? '—' : num(g, agg.value);
   return `${v} / ${max}${num(g, g.target)}${u(g)}`;
@@ -246,7 +250,7 @@ export function pace(g, win, agg, getVal) {
   const tk = dayKey(t);
   if (tk < dayKey(win.start)) return { cls: 'muted', label: 'Upcoming', detail: `Starts ${rangeLabel({ start: win.start, end: win.start })}` };
 
-  const isCap = g.direction === 'atMost' && g.combine !== 'change';
+  const isCap = g.direction === 'atMost' && g.combine !== 'change' && g.combine !== 'latest';
   const met = isMet(g, agg);
   if (tk > dayKey(win.end)) {
     return { cls: met ? 'good' : 'bad', label: met ? (isCap ? 'Stayed under' : 'Met') : (isCap ? 'Went over' : 'Missed'), detail: '' };
@@ -267,6 +271,23 @@ export function pace(g, win, agg, getVal) {
   if (v == null) return { cls: 'muted', label: 'No data', detail: leftTxt };
 
   const frac = elapsed / total;
+
+  // Reach a value by the end: compare with a straight line from the first value to the target.
+  if (g.combine === 'latest') {
+    const toGo = `${fmtNum(Math.abs(g.target - v))}${u(g)} to go · ${leftTxt}`;
+    if (met) return { cls: 'good', label: 'Reached', detail: leftTxt };
+    const first = agg.first ?? v;
+    const expectedNow = first + (g.target - first) * frac;
+    const tolL = Math.max(Math.abs(g.target - first) * 0.1, 0.1);
+    const sL = g.direction === 'atMost' ? -1 : 1;
+    const scoreL = sL * (v - expectedNow);
+    const lineTxt = `plan: ${fmtNum(Number(expectedNow.toFixed(1)))} by today · ${toGo}`;
+    if (agg.n < 2 || elapsed < 2) return { cls: 'ok', label: 'Just started', detail: toGo };
+    if (scoreL >= tolL) return { cls: 'good', label: 'Ahead', detail: lineTxt };
+    if (scoreL < -tolL) return { cls: 'warn', label: 'Behind', detail: lineTxt };
+    return { cls: 'ok', label: 'On pace', detail: lineTxt };
+  }
+
   const expected = g.target * frac;
   const tol = Math.max(Math.abs(g.target) * 0.1, g.input === 'check' ? 1 : 0);
 
@@ -297,6 +318,10 @@ export function pace(g, win, agg, getVal) {
 
 /** 0..1 progress toward the target (for progress bars). */
 export function progressFraction(g, agg) {
+  if (g.combine === 'latest' && g.input === 'number') {
+    if (g.target == null || agg.value == null || agg.first == null || agg.first === g.target) return agg.value != null && isMet(g, agg) ? 1 : 0;
+    return Math.max(0, Math.min(1, (agg.first - agg.value) / (agg.first - g.target)));
+  }
   if (g.target == null || agg.value == null || g.target === 0) return 0;
   return Math.max(0, Math.min(1, agg.value / g.target));
 }
