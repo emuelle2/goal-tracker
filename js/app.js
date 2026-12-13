@@ -3,20 +3,22 @@ import { DOW_NAMES, dayKey, fromKey, today, weekStartOf, monthStart, rangeLabel,
 import {
   normalize, isDaily, isChallenge, sinceOf, windowFor, prevWindow, aggregate, isMet, describe, aggText,
   progressText, pace, streakStats, windowUnit, challengeWindow, challengeStatus, hasCats, entryCats, cellText,
-  entryTypeName, newCategoryId,
+  entryTypeName, newCategoryId, SECTION_NAMES, sectionOf, cleanSectionOrder, sortGoals, groupGoals,
 } from './goals.js';
 import { h, parseNumber, fmtNum, initSheet, openSheet, closeSheet, toast } from './ui.js';
 import { renderWeek } from './views/week.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderStats } from './views/stats.js';
 
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.1.0';
 
 const state = {
   view: 'week',
   goals: [],
   entries: new Map(),     // "goalId|YYYY-MM-DD" -> entry
   weekStartDow: 1,        // 0 = Sunday ... 6 = Saturday
+  sectionOrder: cleanSectionOrder(),
+  reorder: false,         // Week view reorder mode
   weekStart: null,        // first day of the week shown in Week view
   calMonth: monthStart(today()),
   calGoal: 'all',
@@ -47,9 +49,37 @@ const ctx = {
   },
   rerender: render,
   goTo: (view) => { state.view = view; window.scrollTo(0, 0); render(); },
-  topbar: (title) => h('header', { class: 'topbar' },
+  topbar: (title, extra = null) => h('header', { class: 'topbar' },
     h('h1', {}, title),
-    h('button', { class: 'icon-btn', 'aria-label': 'Settings', onclick: openSettings }, '⚙︎')),
+    h('div', { class: 'topbar-actions' }, extra,
+      h('button', { class: 'icon-btn', 'aria-label': 'Settings', onclick: openSettings }, '⚙︎'))),
+  /** Goals in display order. Archived goals excluded unless asked for (they come last). */
+  ordered: ({ archived = false } = {}) => {
+    const active = sortGoals(state.goals.filter((g) => !g.archived), state.sectionOrder);
+    return archived ? [...active, ...sortGoals(state.goals.filter((g) => g.archived), state.sectionOrder)] : active;
+  },
+  groups: () => groupGoals(state.goals.filter((g) => !g.archived), state.sectionOrder),
+  goalLabel: (g) => (g.archived ? `${g.name} (archived)` : g.name),
+  moveSection: async (sec, dir) => {
+    const o = [...state.sectionOrder];
+    const i = o.indexOf(sec), j = i + dir;
+    if (j < 0 || j >= o.length) return;
+    [o[i], o[j]] = [o[j], o[i]];
+    state.sectionOrder = o;
+    await db.setSetting('sectionOrder', o);
+    render();
+  },
+  moveGoal: async (goal, dir) => {
+    const list = sortGoals(state.goals.filter((g) => !g.archived && sectionOf(g) === sectionOf(goal)), state.sectionOrder);
+    const i = list.findIndex((g) => g.id === goal.id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    for (let k = 0; k < list.length; k++) {
+      if (list[k].order !== k) { list[k].order = k; await db.saveGoal(list[k]); }
+    }
+    render();
+  },
+  toggleReorder: () => { state.reorder = !state.reorder; render(); },
   toggleCheck: async (goal, date) => {
     if (hasCats(goal)) { openCategoryPicker(goal, date); return; }
     await setValue(goal, date, getVal(goal, date) ? null : true);
@@ -77,6 +107,7 @@ async function load() {
   state.goals = goals.map(normalize).sort((a, b) => a.createdAt - b.createdAt);
   state.entries = new Map(entries.map((e) => [ek(e.goalId, e.date), e]));
   state.weekStartDow = settings.weekStart ?? 1;
+  state.sectionOrder = cleanSectionOrder(settings.sectionOrder);
 }
 
 function bind() {
@@ -100,7 +131,8 @@ function render() {
   const head = $('#head');
   const main = $('#main');
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
-  $('#addBtn').hidden = state.view !== 'week';
+  if (state.view !== 'week') state.reorder = false;
+  $('#addBtn').hidden = state.view !== 'week' || state.reorder;
   if (state.view === 'calendar') renderCalendar(ctx, head, main);
   else if (state.view === 'stats') renderStats(ctx, head, main);
   else renderWeek(ctx, head, main);
@@ -289,9 +321,25 @@ function openDetail(goal) {
     h('div', { class: 'actions' },
       h('button', { class: 'btn', onclick: () => { state.statsGoal = goal.id; closeSheet(); ctx.goTo('stats'); } }, 'Stats'),
       h('button', { class: 'btn', onclick: () => openGoalForm(goal) }, 'Edit'),
-      h('button', { class: 'btn danger', onclick: () => removeGoal(goal) }, 'Delete')),
-    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: closeSheet }, 'Close'))
+      h('button', { class: 'btn', onclick: () => setArchived(goal, !goal.archived) }, goal.archived ? 'Restore' : 'Archive')),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn danger', onclick: () => removeGoal(goal) }, 'Delete'),
+      h('button', { class: 'btn', onclick: closeSheet }, 'Close'))
   ));
+}
+
+/** Archive hides a goal from the Week view but keeps all its history. */
+async function setArchived(goal, archived) {
+  goal.archived = archived;
+  if (!archived) {
+    // Restored goals go to the bottom of their section.
+    const same = state.goals.filter((g) => !g.archived && g !== goal && sectionOf(g) === sectionOf(goal));
+    goal.order = same.length ? Math.max(...same.map((g) => g.order)) + 1 : 0;
+  }
+  await db.saveGoal(goal);
+  closeSheet();
+  render();
+  toast(archived ? `“${goal.name}” archived — history kept` : `“${goal.name}” restored`);
 }
 
 async function removeGoal(goal) {
@@ -438,6 +486,13 @@ function openGoalForm(existing) {
         anchor: N > 1 ? (anchor.value || tk) : (g.anchor && !isChallenge(g) ? g.anchor : tk),
       });
     }
+    goal.archived = !!g.archived;
+    const newSection = sectionOf(normalize(goal));
+    if (editing && sectionOf(g) === newSection) goal.order = g.order;
+    else {
+      const same = state.goals.filter((x) => x.id !== goal.id && !x.archived && sectionOf(x) === newSection);
+      goal.order = same.length ? Math.max(...same.map((x) => x.order)) + 1 : 0;
+    }
     await db.saveGoal(goal);
     const ng = normalize(goal);
     const i = state.goals.findIndex((x) => x.id === goal.id);
@@ -479,6 +534,7 @@ function openSettings() {
     h('p', { class: 'sub' }, `${state.goals.length} goals · ${state.entries.size} entries`),
     field('Week starts on', weekSel),
     categorySettings(),
+    archivedSettings(),
     h('div', { class: 'section' },
       h('h3', {}, 'Backup'),
       h('p', { class: 'note' }, 'Your data lives only on this device. Export a backup now and then (e.g. to iCloud Drive).'),
@@ -496,12 +552,24 @@ function categorySettings() {
   const goals = state.goals.filter((g) => hasCats(g) && g.categories.length);
   if (!goals.length) return null;
   const box = h('div', { class: 'section' });
+  const move = async (g, c, dir) => {
+    const active = g.categories.filter((x) => !x.archived);
+    const i = active.indexOf(c), j = i + dir;
+    if (j < 0 || j >= active.length) return;
+    [active[i], active[j]] = [active[j], active[i]];
+    g.categories = [...active, ...g.categories.filter((x) => x.archived)];
+    await saveGoalNow(g);
+    draw(); render();
+  };
   const draw = () => box.replaceChildren(
     h('h3', {}, 'Categories'),
     h('p', { class: 'note' }, 'Hide removes a category from the picker but keeps its history. Hidden categories can be restored, or deleted permanently along with their history.'),
     ...goals.map((g) => h('div', { class: 'cat-manage' },
       h('b', {}, g.name),
-      ...g.categories.map((c) => h('div', { class: `cat-mrow ${c.archived ? 'archived' : ''}` },
+      ...[...g.categories.filter((c) => !c.archived), ...g.categories.filter((c) => c.archived)].map((c, i, arr) => h('div', { class: `cat-mrow ${c.archived ? 'archived' : ''}` },
+        c.archived ? h('span', { class: 'arrows-gap' }) : h('span', { class: 'arrows' },
+          h('button', { class: 'arrow', 'aria-label': `Move ${c.name} up`, disabled: i === 0, onclick: () => move(g, c, -1) }, '↑'),
+          h('button', { class: 'arrow', 'aria-label': `Move ${c.name} down`, disabled: i === arr.length - 1 || arr[i + 1].archived, onclick: () => move(g, c, 1) }, '↓')),
         h('span', {}, c.name, c.archived ? h('em', {}, ' · hidden') : null),
         h('button', {
           class: 'btn small',
@@ -518,6 +586,8 @@ function categorySettings() {
           class: `btn small ${c.archived ? '' : 'danger'}`,
           onclick: async () => {
             if (c.archived) delete c.archived; else c.archived = true;
+            // Keep hidden categories at the end; restored ones rejoin at the end of the active list.
+            g.categories = [...g.categories.filter((x) => !x.archived && x !== c), ...(c.archived ? [] : [c]), ...g.categories.filter((x) => x.archived)];
             await saveGoalNow(g);
             draw(); render();
             toast(c.archived ? `“${c.name}” hidden — history kept` : `“${c.name}” restored`);
@@ -526,6 +596,19 @@ function categorySettings() {
         c.archived ? h('button', { class: 'btn small danger', onclick: () => deleteCategory(g, c).then(draw) }, 'Delete') : null)))));
   draw();
   return box;
+}
+
+/** Settings section: archived goals with Restore / Delete. */
+function archivedSettings() {
+  const list = sortGoals(state.goals.filter((g) => g.archived), state.sectionOrder);
+  if (!list.length) return null;
+  return h('div', { class: 'section' },
+    h('h3', {}, 'Archived goals'),
+    h('p', { class: 'note' }, 'Hidden from the Week view. History stays in Calendar and Stats.'),
+    ...list.map((g) => h('div', { class: 'cat-mrow' },
+      h('span', {}, g.name, h('em', {}, ` · ${SECTION_NAMES[sectionOf(g)]}`)),
+      h('button', { class: 'btn small', onclick: () => setArchived(g, false) }, 'Restore'),
+      h('button', { class: 'btn small danger', onclick: () => removeGoal(g) }, 'Delete'))));
 }
 
 /** Permanently delete a category and remove it from every logged day. */

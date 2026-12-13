@@ -17,6 +17,7 @@ Data is stored on the device (IndexedDB). Use **Settings → Export backup** reg
   Measures: total, average, or change (last − first); targets "at least" / "at most".
 - **Category goals** (entry type "Category"): e.g. Workouts → Lifting / Running / Biking. Pick or add a category when logging a day;
   each counts 1 (or once per day). Hide old categories in Settings (history kept). Stats shows a breakdown and category filters.
+- **Reorder & archive:** Week → Reorder moves sections and goals within a section; archive goals to hide them but keep history.
 - **Calendar** tab: month grid per goal (tap a day to edit) or an overview of all daily goals.
 - **Stats** tab: weekly hit rate, challenges, streak/best streak/success rate, 90-day trend with 7-day average,
   recent periods, day-of-week patterns, past-year heatmap.

@@ -4,7 +4,7 @@ import { h, fmtNum } from '../ui.js';
 import { dayKey, addDays, today, weekStartOf, weekLabel, rangeLabel, longDate } from '../periods.js';
 import {
   isDaily, isChallenge, isActiveDay, windowFor, aggregate, isMet, progressText, pace, progressFraction, challengeWindow,
-  hasCats, cellText,
+  hasCats, cellText, SECTION_NAMES,
 } from '../goals.js';
 
 const dow3 = (d) => d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3);
@@ -16,9 +16,19 @@ export function renderWeek(ctx, head, main) {
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(start, i));
   const tKey = dayKey(today());
   const { title, sub } = weekLabel(start, sd);
+  const active = state.goals.filter((g) => !g.archived);
+  const reorderBtn = active.length > 1
+    ? h('button', { class: 'text-btn', onclick: ctx.toggleReorder }, state.reorder ? 'Done' : 'Reorder')
+    : null;
+
+  if (state.reorder) {
+    head.replaceChildren(ctx.topbar('Goals', reorderBtn));
+    main.replaceChildren(reorderView(ctx));
+    return;
+  }
 
   head.replaceChildren(
-    ctx.topbar('Goals'),
+    ctx.topbar('Goals', reorderBtn),
     h('div', { class: 'nav' },
       h('button', { class: 'icon-btn', 'aria-label': 'Previous week', onclick: () => { state.weekStart = addDays(start, -7); ctx.rerender(); } }, '‹'),
       h('button', { class: 'nav-label', onclick: () => { state.weekStart = weekStartOf(today(), sd); ctx.rerender(); } },
@@ -31,9 +41,9 @@ export function renderWeek(ctx, head, main) {
       h('div', { class: `dh ${dayKey(d) === tKey ? 'today' : ''}` }, h('span', {}, dow3(d)), h('b', {}, d.getDate()))))
   );
 
-  if (!state.goals.length) {
+  if (!active.length) {
     main.replaceChildren(h('div', { class: 'empty' },
-      h('p', {}, 'No goals yet.'),
+      h('p', {}, state.goals.length ? 'All goals are archived. Restore them in Settings.' : 'No goals yet.'),
       h('button', { class: 'btn primary', onclick: () => ctx.openGoalForm() }, 'Add your first goal')));
     return;
   }
@@ -42,17 +52,12 @@ export function renderWeek(ctx, head, main) {
   const weekWin = { start: days[0], end: days[6] };
   const overlaps = (g) => { const w = challengeWindow(g); return w.start <= weekWin.end && w.end >= weekWin.start; };
 
-  const groups = [
-    ['Daily', state.goals.filter(isDaily)],
-    ['Weekly', state.goals.filter((g) => !isChallenge(g) && g.period === 'weekly')],
-    ['Monthly', state.goals.filter((g) => !isChallenge(g) && g.period === 'monthly')],
-    ['Challenges', state.goals.filter((g) => isChallenge(g) && overlaps(g))],
-  ];
+  const groups = ctx.groups().map(([sec, gs]) => [sec, sec === 'challenges' ? gs.filter(overlaps) : gs]);
 
-  const sections = groups.filter(([, gs]) => gs.length).map(([label, gs]) =>
-    h('section', {}, h('h2', { class: 'group' }, label), ...gs.map((g) => goalRow(ctx, g, days, focus, tKey))));
+  const sections = groups.filter(([, gs]) => gs.length).map(([sec, gs]) =>
+    h('section', {}, h('h2', { class: 'group' }, SECTION_NAMES[sec]), ...gs.map((g) => goalRow(ctx, g, days, focus, tKey))));
 
-  const hidden = state.goals.filter((g) => isChallenge(g) && !overlaps(g)).length;
+  const hidden = active.filter((g) => isChallenge(g) && !overlaps(g)).length;
   if (hidden) {
     sections.push(h('button', { class: 'link', onclick: () => ctx.goTo('stats') },
       `${hidden} challenge${hidden === 1 ? '' : 's'} outside this week · see Stats`));
@@ -127,4 +132,26 @@ function dayCell(ctx, g, d, win, tKey) {
     class: `${cls} num`, disabled: k > tKey, 'aria-label': label,
     onclick: () => ctx.openEntry(g, d),
   }, v == null ? '' : fmtNum(v));
+}
+
+/** Compact outline for moving sections and goals (goals only move within their section). */
+function reorderView(ctx) {
+  const groups = ctx.groups();
+  const arrows = (label, up, down, canUp, canDown) => h('span', { class: 'arrows' },
+    h('button', { class: 'arrow', 'aria-label': `Move ${label} up`, disabled: !canUp, onclick: up }, '↑'),
+    h('button', { class: 'arrow', 'aria-label': `Move ${label} down`, disabled: !canDown, onclick: down }, '↓'));
+
+  return h('div', { class: 'reorder' },
+    h('p', { class: 'note' }, 'Move whole sections, or goals within a section. Changes save as you go.'),
+    ...groups.map(([sec, gs], si) => h('div', { class: 'ro-section' },
+      h('div', { class: 'ro-head' },
+        h('span', {}, SECTION_NAMES[sec]),
+        arrows(SECTION_NAMES[sec], () => ctx.moveSection(sec, -1), () => ctx.moveSection(sec, 1), si > 0, si < groups.length - 1)),
+      gs.length === 0 ? h('div', { class: 'ro-empty' }, 'No goals') : null,
+      sec === 'challenges' && gs.length ? h('div', { class: 'ro-empty' }, 'Challenges are sorted by end date.') : null,
+      ...gs.map((g, i) => h('div', { class: 'ro-goal' },
+        h('span', { class: 'ro-name' }, g.name),
+        sec === 'challenges' ? null
+          : arrows(g.name, () => ctx.moveGoal(g, -1), () => ctx.moveGoal(g, 1), i > 0, i < gs.length - 1))))),
+    h('button', { class: 'btn primary ro-done', onclick: ctx.toggleReorder }, 'Done'));
 }

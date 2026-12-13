@@ -14,11 +14,12 @@ export function renderCalendar(ctx, head, main) {
   const monthEnd = new Date(m.getFullYear(), m.getMonth() + 1, 0);
   const tKey = dayKey(today());
   if (state.calGoal !== 'all' && !state.goals.some((g) => g.id === state.calGoal)) state.calGoal = 'all';
+  const options = ctx.ordered({ archived: true });
   const goal = state.goals.find((g) => g.id === state.calGoal);
 
   const select = h('select', { class: 'goal-select', 'aria-label': 'Goal' },
     h('option', { value: 'all', selected: !goal }, 'All daily goals (overview)'),
-    ...state.goals.map((g) => h('option', { value: g.id, selected: g === goal }, g.name)));
+    ...options.map((g) => h('option', { value: g.id, selected: g === goal }, ctx.goalLabel(g))));
   select.addEventListener('change', () => { state.calGoal = select.value; state.calCat = 'all'; ctx.rerender(); });
 
   let catSelect = null;
@@ -91,7 +92,7 @@ function goalCell(ctx, g, d, tKey) {
 function dayScore(ctx, d) {
   let met = 0, total = 0;
   for (const g of ctx.state.goals) {
-    if (!isDaily(g) || !isActiveDay(g, d) || d < ctx.since(g)) continue;
+    if (g.archived || !isDaily(g) || !isActiveDay(g, d) || d < ctx.since(g)) continue;
     total++;
     if (isMet(g, aggregate(g, { start: d, end: d }, ctx.getVal))) met++;
   }

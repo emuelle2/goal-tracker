@@ -26,6 +26,8 @@ export function normalize(g) {
     categories: [], countMode: 'each',
     ...g,
     categorized: g.categorized ?? (g.input === 'check' && (g.categories || []).length > 0),
+    order: g.order ?? g.createdAt ?? 0,
+    archived: !!g.archived,
     anchor: g.anchor || dayKey(new Date(g.createdAt || Date.now())),
   };
 }
@@ -346,4 +348,33 @@ export function challengeStatus(g, getVal) {
   const met = isMet(g, aggregate(g, win, getVal));
   if (tk > dayKey(win.end)) return met ? { label: 'Completed', cls: 'good' } : { label: 'Missed', cls: 'bad' };
   return { label: 'Active', cls: 'ok' };
+}
+
+// ---------- Sections & ordering ----------
+
+export const SECTIONS = ['daily', 'weekly', 'monthly', 'challenges'];
+export const SECTION_NAMES = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', challenges: 'Challenges' };
+export const sectionOf = (g) => (isChallenge(g) ? 'challenges' : g.period);
+
+/** Valid section order with any missing sections appended. */
+export function cleanSectionOrder(arr) {
+  const valid = (Array.isArray(arr) ? arr : []).filter((s) => SECTIONS.includes(s));
+  return [...new Set([...valid, ...SECTIONS])];
+}
+
+/** Sort goals by section order, then manual order (challenges: by end date). */
+export function sortGoals(goals, sectionOrder) {
+  const idx = (g) => sectionOrder.indexOf(sectionOf(g));
+  return [...goals].sort((a, b) => {
+    const d = idx(a) - idx(b);
+    if (d) return d;
+    if (isChallenge(a)) return (challengeWindow(a).end - challengeWindow(b).end) || (a.order - b.order);
+    return a.order - b.order;
+  });
+}
+
+/** [[section, goals[]], ...] in section order (sections with no goals included). */
+export function groupGoals(goals, sectionOrder) {
+  const sorted = sortGoals(goals, sectionOrder);
+  return sectionOrder.map((s) => [s, sorted.filter((g) => sectionOf(g) === s)]);
 }

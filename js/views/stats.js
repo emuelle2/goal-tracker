@@ -10,11 +10,12 @@ import { bars, stackedBars, lineChart, heatmap } from '../charts.js';
 
 export function renderStats(ctx, head, main) {
   const { state } = ctx;
-  if (!state.goals.some((g) => g.id === state.statsGoal)) state.statsGoal = state.goals[0]?.id ?? null;
+  const options = ctx.ordered({ archived: true });
+  if (!state.goals.some((g) => g.id === state.statsGoal)) state.statsGoal = options[0]?.id ?? null;
   const goal = state.goals.find((g) => g.id === state.statsGoal);
 
   const select = h('select', { class: 'goal-select', 'aria-label': 'Goal' },
-    ...state.goals.map((g) => h('option', { value: g.id, selected: g === goal }, g.name)));
+    ...options.map((g) => h('option', { value: g.id, selected: g === goal }, ctx.goalLabel(g))));
   select.addEventListener('change', () => { state.statsGoal = select.value; state.statsCat = 'all'; ctx.rerender(); });
 
   head.replaceChildren(ctx.topbar('Stats'));
@@ -51,7 +52,7 @@ const tile = (val, label) => h('div', { class: 'stat' }, h('b', {}, val), h('spa
 function hitRateCard(ctx) {
   const { state, getVal } = ctx;
   const sd = state.weekStartDow;
-  const goals = state.goals.filter((g) => isDaily(g) || (g.kind !== 'challenge' && g.period === 'weekly' && (g.every || 1) === 1));
+  const goals = state.goals.filter((g) => !g.archived).filter((g) => isDaily(g) || (g.kind !== 'challenge' && g.period === 'weekly' && (g.every || 1) === 1));
   if (!goals.length) return null;
 
   const t = today();
@@ -87,7 +88,7 @@ function hitRateCard(ctx) {
 // ---------- Challenges ----------
 
 function challengesCard(ctx) {
-  const list = ctx.state.goals.filter(isChallenge);
+  const list = ctx.state.goals.filter((g) => isChallenge(g) && !g.archived);
   if (!list.length) return null;
   const order = { Active: 0, Upcoming: 1, Completed: 2, Missed: 3 };
   const rows = list.map((g) => ({ g, s: challengeStatus(g, ctx.getVal) }))
