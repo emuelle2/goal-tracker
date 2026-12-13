@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.1 — 2026-12-13
+- Number entry no longer opens the keypad automatically; use + / − first, tap the box to type.
+- When a day is empty, + / − start from your most recent value (shown as a hint).
+
 ## v1.2.0 — 2026-12-12
 - **Reach a target by a date:** new "Latest value" measure (e.g. reach 180 lbs) — met when your most recent value hits the target.
 - Pace compares you to a straight-line plan from your first value to the target on the end date (Ahead / On pace / Behind); the trend chart shows the plan line.

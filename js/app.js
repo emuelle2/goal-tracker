@@ -10,7 +10,7 @@ import { renderWeek } from './views/week.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderStats } from './views/stats.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 
 const state = {
   view: 'week',
@@ -231,13 +231,21 @@ function openCategoryPicker(goal, date) {
 function openNumberEntry(goal, d) {
   const k = dayKey(d);
   const cur = getVal(goal, k);
+  // Most recent earlier value: shown as a hint, and where + / − start from when the box is empty.
+  let prev = null;
+  for (const e of state.entries.values()) {
+    if (e.goalId === goal.id && e.date < k && typeof e.value === 'number' && (!prev || e.date > prev.date)) prev = e;
+  }
   const input = h('input', {
     class: 'big-input', type: 'text', inputmode: 'decimal', enterkeyhint: 'done',
-    autocomplete: 'off', placeholder: '0', value: cur == null ? '' : fmtNum(cur),
+    autocomplete: 'off', placeholder: prev ? fmtNum(prev.value) : '0', value: cur == null ? '' : fmtNum(cur),
   });
+  // Tapping the box opens the keypad with the number selected, so typing replaces it.
+  input.addEventListener('focus', () => setTimeout(() => input.select(), 0));
   const step = (n) => {
     const v = parseNumber(input.value);
-    input.value = fmtNum((v == null || Number.isNaN(v) ? 0 : v) + n);
+    const base = v == null || Number.isNaN(v) ? (prev ? prev.value : 0) : v;
+    input.value = fmtNum(base + n);
   };
   const save = async () => {
     const v = parseNumber(input.value);
@@ -259,8 +267,7 @@ function openNumberEntry(goal, d) {
       h('button', { class: 'btn', onclick: async () => { await setValue(goal, k, null); closeSheet(); render(); } }, 'Clear'),
       h('button', { class: 'btn primary', onclick: save }, 'Save'))
   ));
-  input.focus();
-  input.select();
+  // No automatic focus: the keypad only opens when you tap the box.
 }
 
 // ---------- Goal detail ----------
